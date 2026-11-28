@@ -1,22 +1,22 @@
-/* Brilha: original. Awaken: menos notas, ate dois sensores e queda de 2,2 s. */
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* ---------------- Configuracao que pode ser ajustada ---------------- */
+// Configuracao
 #ifndef USE_DF_BUSY
-#define USE_DF_BUSY 1 /* 1: conectar BUSY -> GP18; 0: estimativa */
+#define USE_DF_BUSY 1 // 1: usa BUSY no GP18; 0: usa estimativa.
 #endif
-#define PIN_TOUCH_BLUE 17 /* corrigido conforme o teste enviado */
+#define PIN_TOUCH_BLUE 17 
 #define PIN_TOUCH_GREEN 16
 #define PIN_TOUCH_RED 14
-#define TOUCH_ACTIVE_HIGH 1 /* TTP223 momentaneo, sem toggle */
+#define TOUCH_ACTIVE_HIGH 1 // TTP223 em modo momentaneo.
 #define PIN_A 5
 #define PIN_B 6
-#define PIN_C 10      /* mantido do codigo funcional fornecido */
-#define PIN_JOY_SW 22 /* clique do joystick tambem pausa/retoma */
+#define PIN_C 10      
+#define PIN_JOY_SW 22 // Clique do joystick pausa/retoma.
 #define PIN_JOY_Y 26
 #define PIN_DF_TX 0
 #define PIN_DF_RX 1
@@ -31,18 +31,18 @@
 #define OLED_ADDR 0x3c
 #define MATRIX_FLIP_Y 1
 #define DF_VOLUME 20
-#define DF_START_ESTIMATE_US 42752 /* media da foto; referencia = inicio do envio */
-#define DF_PAUSE_ESTIMATE_US 42752 /* estimativa nao medida separadamente */
+#define DF_START_ESTIMATE_US 42752 // Latencia media de inicio do DFPlayer.
+#define DF_PAUSE_ESTIMATE_US 42752 // Estimativa de transicao do DFPlayer.
 #define DF_RESUME_ESTIMATE_US 42752
-#define DF_START_TIMEOUT_US 5000000ULL /* ate 5 s para o DFPlayer iniciar a faixa */
-#define DF_OTHER_TIMEOUT_US 2500000ULL /* ate 2,5 s para pausa/retomada */
-#define DF_BUSY_TO_AUDIO_US 0     /* calibrar: BUSY nao mede o inicio acustico */
-#define TOUCH_OFFSET_INITIAL_US 0 /* nao subtrair automaticamente os 30 ms */
-#define AUDIO_RATE_PPM 0          /* positivo: cronometro musical avanca mais rapido */
+#define DF_START_TIMEOUT_US 5000000ULL // Timeout de inicio do DFPlayer.
+#define DF_OTHER_TIMEOUT_US 2500000ULL // Timeout de pausa/retomada.
+#define DF_BUSY_TO_AUDIO_US 0 // Offset entre BUSY e inicio acustico.
+#define TOUCH_OFFSET_INITIAL_US 0 // Offset inicial dos sensores.
+#define AUDIO_RATE_PPM 0 // Ajuste fino da base de tempo.
 #define RELEASE_FILTER_US 30000
-#define CHORD_US 90000  /* dispersao maxima entre dedos de um acorde */
+#define CHORD_US 90000 // Janela maxima entre sensores do acorde.
 #define FALL_US 1600000
-#define AWAKEN_FALL_US 2200000 /* Animacao mais lenta; audio na velocidade original. */
+#define AWAKEN_FALL_US 2200000 
 #define MAX_NOTES 256
 #define QSIZE 128
 #define BIT_BLUE 1
@@ -88,7 +88,7 @@ typedef struct {
     int64_t at;
     uint32_t duration;
     uint16_t hz;
-    uint8_t mask, status; /* 0 pendente, 1 acerto, 2 perdida */
+    uint8_t mask, status; // 0 pendente, 1 acerto, 2 perdida
 } Note;
 typedef struct {
     Note notes[MAX_NOTES];
@@ -143,8 +143,7 @@ static void load_game(int song, bool medium) {
     }
 }
 static int judge(uint8_t mask, const int64_t times[3], bool overlap, bool duplicate) {
-    /* Um acorde vale uma nota. Cada dedo deve respeitar a janela temporal.
-     * Uma mascara errada consome a nota candidata; nao permite corrigir por spam. */
+// Cada acorde vale uma nota.
     int64_t sum = 0;
     unsigned n = bits(mask);
     if (!n)
@@ -204,7 +203,7 @@ static unsigned expire_notes(int64_t now) {
     unsigned lost = 0;
     for (unsigned i = 0; i < game.count; i++) {
         Note *e = &game.notes[i];
-        /* Espera o fechamento do gesto, mas conserva a janela real de julgamento. */
+// Aguarda o fechamento do gesto.
         if (!e->status && now > e->at + game.late + CHORD_US) {
             e->status = 2;
             game.misses++;
@@ -277,7 +276,7 @@ static int input_edge(unsigned sensor, bool down, int64_t t) {
         gesture.duplicate = true;
     gesture.mask |= b;
     gesture.times[sensor] = t;
-    /* Deve existir sobreposicao eletrica dos sensores do acorde. */
+// Exige sobreposicao dos sensores do acorde.
     gesture.overlap = (held & gesture.mask) == gesture.mask;
     return result;
 }
@@ -297,7 +296,7 @@ static int input_tick(int64_t t) {
 #include "hardware/sync.h"
 #include "hardware/uart.h"
 #include "pico/stdlib.h"
-/* Programa PIO incorporado: nao precisa de arquivo .pio separado. */
+// Programa PIO incorporado.
 static const uint16_t ws2812_instructions[] = {0x6221, 0x1123, 0x1400, 0xa442};
 static const struct pio_program ws2812_program = {
     .instructions = ws2812_instructions, .length = 4, .origin = -1
@@ -309,7 +308,7 @@ static inline pio_sm_config ws2812_program_get_default_config(uint offset) {
     return c;
 }
 
-/* ---------------- Captura de entradas, sem trabalho pesado na IRQ ---------------- */
+// Captura de entradas
 typedef struct {
     uint64_t stamp;
     uint8_t sensor;
@@ -334,7 +333,7 @@ static void gpio_irq(uint gpio, uint32_t events) {
         return;
     for (unsigned j = 0; j < 3; j++)
         if (gpio == touch_pins[j]) {
-            /* Ambas as bordas tambem permitem exigir soltar antes da proxima nota. */
+// Captura bordas de subida e descida.
             bool down = TOUCH_ACTIVE_HIGH ? ((events & GPIO_IRQ_EDGE_RISE) != 0)
                                           : ((events & GPIO_IRQ_EDGE_FALL) != 0);
             unsigned next = (qhead + 1) % QSIZE;
@@ -380,11 +379,11 @@ static void busy_snapshot(bool *level, uint64_t *stamp, uint32_t *seq) {
     restore_interrupts(s);
 }
 
-/* ---------------- OLED: driver incluso, transferencia em blocos de 16 bytes ---------------- */
+// OLED
 static uint8_t oled_back[1024], oled_front[1024];
 static int oled_part = -1;
 static bool oled_ok;
-/* Fonte 5x7: digitos e letras maiusculas. */
+// Fonte 5x7.
 static const uint8_t font[][5] = {{0x3e, 0x51, 0x49, 0x45, 0x3e},
                                   {0, 0x42, 0x7f, 0x40, 0},
                                   {0x42, 0x61, 0x51, 0x49, 0x46},
@@ -501,7 +500,7 @@ static void oled_commit(void) {
     oled_part = 0;
 }
 
-/* ---------------- Matriz: PIO + DMA, sem desabilitar IRQ de toque ---------------- */
+// Matriz de LEDs
 static PIO led_pio = pio0;
 static uint led_sm;
 static int led_dma;
@@ -568,7 +567,7 @@ static void matrix_draw(int64_t t, bool show_notes) {
     dma_channel_set_trans_count(led_dma, 25, true);
 }
 
-/* ---------------- Audio: UART nao bloqueante e retorno validado ---------------- */
+// DFPlayer Mini
 static bool df_error, df_finished;
 static uint8_t df_error_code;
 static uint8_t df_rx[10];
@@ -580,7 +579,7 @@ static void df_send(uint8_t command, uint16_t param) {
     uint16_t ck = (uint16_t)(0u - (p[1] + p[2] + p[3] + p[4] + p[5] + p[6]));
     p[7] = (uint8_t)(ck >> 8);
     p[8] = (uint8_t)ck;
-    /* As transicoes ficam separadas >=120 ms. 10 bytes cabem na FIFO de 32. */
+// Intervalo minimo de 120 ms entre comandos.
     last_df_command = time_us_64();
     uart_write_blocking(uart0, p, 10);
     uart_tx_wait_blocking(uart0);
@@ -637,7 +636,7 @@ static void twinkle_audio(int64_t t) {
     buzzer(hz);
 }
 
-/* ---------------- Interface e maquina de estados ---------------- */
+// Interface e estados
 typedef enum {
     MENU,
     SONGS,
@@ -673,7 +672,7 @@ static void set_error(const char *message) {
     gesture.active = false;
     snprintf(error_line, sizeof(error_line), "%s", message);
     state = ERROR_SCREEN;
-    /* Uma falha de BUSY nao deve deixar a faixa continuar tocando. */
+// Interrompe o audio em falha de BUSY.
     if (song_sel == 1)
         stop_pending = true;
 }
@@ -722,16 +721,16 @@ static void begin_transition(State target, uint8_t cmd, uint64_t now) {
     bool level;
     uint64_t stamp;
 
-    /* Guarda a sequencia antes do comando, para detectar a resposta do BUSY. */
+// Salva o estado do BUSY antes do comando.
     busy_snapshot(&level, &stamp, &transition_seq);
     (void)level;
     (void)stamp;
 
-    /* Referencia anterior ao envio: nao descarta uma borda durante a UART. */
+// Preserva bordas ocorridas durante o envio UART.
     command_at = now;
     state = target;
 
-    /* WAIT_START envia 0x12, parametro 1: /MP3/0001.mp3. */
+// WAIT_START envia 0x12, parametro 1: /MP3/0001.mp3.
     df_send(cmd, target == WAIT_START ? 1 : 0);
 }
 static void process_inputs(uint64_t until) {
@@ -747,7 +746,7 @@ static void process_inputs(uint64_t until) {
 }
 static void pause_request(uint64_t now) {
     if (state != PLAY || gesture.active)
-        return; /* termina o gesto antes de pausar */
+        return; // Finaliza o gesto antes da pausa.
     if (song_sel == 0) {
         paused_at = song_time(now);
         state = PAUSED;
@@ -763,7 +762,7 @@ static void update_game(uint64_t now) {
     uint64_t stamp;
     uint32_t seq;
     busy_snapshot(&busy, &stamp, &seq);
-    /* Leitura direta evita ficar preso a um nivel antigo caso uma IRQ seja perdida. */
+// Confere o nivel atual do BUSY.
     if (USE_DF_BUSY)
         busy = gpio_get(PIN_DF_BUSY);
 
@@ -774,7 +773,7 @@ static void update_game(uint64_t now) {
         return;
     }
     if (state == COUNTDOWN) {
-        /* A primeira nota de Brilha tambem admite a janela de antecipacao. */
+// A primeira nota de Brilha tambem admite a janela de antecipacao.
         if (song_sel == 0 && now + (uint64_t)game.early >= countdown_end) {
             if (!capture)
                 capture_set(true);
@@ -797,10 +796,10 @@ static void update_game(uint64_t now) {
         bool got;
         if (USE_DF_BUSY) {
             if (prev == WAIT_START || prev == WAIT_RESUME) {
-                /* BUSY e ativo em nivel baixo: o nivel basta para confirmar a reproducao. */
+// BUSY baixo confirma reproducao.
                 got = !busy;
             } else {
-                /* Para pausa, mantemos a confirmacao por borda de subida. */
+// BUSY alto confirma pausa.
                 got = (seq != transition_seq && stamp >= command_at && busy == desired);
             }
         } else {
@@ -816,12 +815,12 @@ static void update_game(uint64_t now) {
                                                                          : DF_RESUME_ESTIMATE_US);
             } else if ((prev == WAIT_START || prev == WAIT_RESUME) &&
                        (seq == transition_seq || stamp < command_at)) {
-                /* Se a borda nao entrou na IRQ, usa o instante em que lemos BUSY baixo. */
+// Usa a leitura direta como fallback.
                 effective = now;
             } else {
                 effective = stamp;
             }
-            /* Mesma correcao BUSY->audio nas tres transicoes; valor pode ser negativo. */
+// Aplica o offset BUSY->audio.
             int64_t adjusted = (int64_t)effective + audio_offset;
             if (adjusted < 0)
                 adjusted = 0;
@@ -942,7 +941,7 @@ static void ui_actions(uint64_t now) {
     bool c = external || joy_click;
     int move = joystick(now);
     if (state == MENU) {
-        /* Mesma direcao do Projeto 1: ADC baixo seleciona o item superior. */
+        
         if (move > 0) menu_sel = 0;
         if (move < 0) menu_sel = 1;
         if (a) state = menu_sel == 0 ? SONGS : CREDITS;
@@ -954,7 +953,7 @@ static void ui_actions(uint64_t now) {
         if (b) state = MENU;
         else if (a) {
             pause_pending = false;
-            start_round(now); // A joga direto, como no Projeto 1.
+            start_round(now);
         }
     } else if (state == PLAY) {
         if (c && !pause_pending) {
@@ -1036,7 +1035,7 @@ static void render_ui(uint64_t now) {
         oled_text(6, now < feedback_until ? (feedback_result > 0 ? "ACERTO" : "ERRO")
                                           : "C: PAUSA B: SAIR");
     } else if (state == RESULT) {
-        // Tela final: exibe somente acertos em porcentagem, pontos e perdidas.
+// Resultado final.
         unsigned pc = (game.count > 0)
                           ? (100u * game.hits / game.count)
                           : 0u;
