@@ -11,9 +11,7 @@
 #include "hardware/sync.h"
 #include "ssd1306.h"
 #include "ws2812.pio.h"
-// ============================================================
-// CONFIGURAÇÃO DA BITDOGLAB
-// ============================================================
+// Configuracao da BitDogLab
 #define PIN_BUZZER        21
 #define PIN_BOTAO_A        5
 #define PIN_BOTAO_B        6
@@ -28,9 +26,7 @@
 #define PIN_LED_AZUL       12
 #define I2C_PORT i2c1
 #define I2C_FREQ 400000
-// ============================================================
-// CONFIGURAÇÕES DO JOGO
-// ============================================================
+// Configuracoes do jogo
 #define BPM 60
 #define TEMPO_BATIDA_US (60000000ull / BPM)
 #define ANTECEDENCIA_US (TEMPO_BATIDA_US * 3ull)
@@ -46,43 +42,32 @@
 #define INTERVALO_MATRIZ_US 5000ull
 #define INTERVALO_OLED_US 250000ull
 #define INVERTER_MATRIZ_Y true
-// ============================================================
-// CONFIGURAÇÃO DO FEEDBACK DO LED RGB
-// ============================================================
+// Feedback RGB
 // Duração total do pisca
 #define LED_FEEDBACK_DURACAO_US 300000ull
 // Intervalo entre ligado e desligado
 #define LED_FEEDBACK_PERIODO_US 100000ull
-// ============================================================
-// TRILHAS
-// ============================================================
+// Trilhas
 enum {
     TRILHA_VERDE = 0,
     TRILHA_VERMELHA = 1,
     TRILHA_AMARELA = 2
 };
-// ============================================================
-// CORES DA MATRIZ
-// ============================================================
+// Cores da matriz
 typedef struct {
     uint8_t r;
     uint8_t g;
     uint8_t b;
 } Cor;
-// A antiga verde agora é AZUL
-// A antiga vermelha agora é VERDE
-// A antiga amarela agora é VERMELHA
 static const Cor CORES_TRILHAS[3] = {
-    {0, 0, 50},     // AZUL
-    {0, 50, 0},     // VERDE
-    {50, 0, 0}      // VERMELHA
+    {0, 0, 50},
+    {0, 50, 0},
+    {50, 0, 0}
 };
 static const uint8_t COLUNAS_MATRIZ[3] = {
     0, 2, 4
 };
-// ============================================================
-// MÚSICA
-// ============================================================
+// Musica
 typedef struct {
     uint16_t frequencia;
     uint8_t batidas;
@@ -133,9 +118,7 @@ static const NotaMusical MUSICA[] = {
 };
 #define NUM_NOTAS \
     (sizeof(MUSICA) / sizeof(MUSICA[0]))
-// ============================================================
-// EVENTO DA NOTA
-// ============================================================
+// Evento da nota
 typedef struct {
     uint64_t tempo_nota;
     uint16_t frequencia;
@@ -145,18 +128,14 @@ typedef struct {
     bool acertada;
 } Evento;
 static Evento eventos[NUM_NOTAS];
-// ============================================================
-// PERIFÉRICOS
-// ============================================================
+// Perifericos
 static SSD1306 oled;
 static PIO matriz_pio = pio0;
 static uint matriz_sm = 0;
 static uint matriz_offset = 0;
 static Cor matriz_buffer[25];
 static uint buzzer_slice;
-// ============================================================
-// FILA DAS INTERRUPÇÕES
-// ============================================================
+// Fila de eventos
 #define TAM_FILA_BOTOES 32
 typedef struct {
     uint8_t trilha;
@@ -169,29 +148,21 @@ static volatile uint8_t fila_cabeca = 0;
 static volatile uint8_t fila_cauda = 0;
 // Só aceitamos botões como jogada durante o jogo
 static volatile bool irq_jogo_ativo = false;
-// ============================================================
-// DEBOUNCE
-// ============================================================
+// Debounce
 #define DEBOUNCE_US 40000ull
 static volatile uint64_t ultimo_a = 0;
 static volatile uint64_t ultimo_b = 0;
 static volatile uint64_t ultimo_c = 0;
-// ============================================================
-// ESTADO DO FEEDBACK DO LED RGB
-// ============================================================
+// Estado do feedback RGB
 static bool led_feedback_ativo = false;
 static bool led_feedback_acerto = false;
 static uint64_t led_feedback_inicio = 0;
 static uint64_t led_feedback_fim = 0;
-// ============================================================
-// TEMPO
-// ============================================================
+// Base de tempo
 static inline uint64_t agora_us(void) {
     return time_us_64();
 }
-// ============================================================
-// BOTÕES
-// ============================================================
+// Botoes
 static bool botao_a(void) {
     return !gpio_get(PIN_BOTAO_A);
 }
@@ -206,9 +177,7 @@ static void esperar_soltar(uint pin) {
         sleep_ms(20);
     }
 }
-// ============================================================
 // ADC
-// ============================================================
 static uint16_t adc_read_u16(uint input) {
     adc_select_input(input);
     uint16_t raw = adc_read();
@@ -216,15 +185,7 @@ static uint16_t adc_read_u16(uint input) {
         ((uint32_t)raw * 65535u) / 4095u
     );
 }
-// ============================================================
-// INTERRUPÇÃO DOS BOTÕES
-// ============================================================
-//
-// A = VERMELHA
-// B = AZUL
-// C = VERDE
-//
-// ============================================================
+// Interrupcoes
 static void gpio_callback(
     uint gpio,
     uint32_t events
@@ -238,9 +199,6 @@ static void gpio_callback(
     uint64_t tempo =
         agora_us();
     uint8_t trilha;
-    // --------------------------------------------------------
-    // A = VERMELHA
-    // --------------------------------------------------------
     if (gpio == PIN_BOTAO_A) {
         if (
             tempo - ultimo_a <
@@ -252,9 +210,6 @@ static void gpio_callback(
         trilha =
             TRILHA_AMARELA;
     }
-    // --------------------------------------------------------
-    // B = AZUL
-    // --------------------------------------------------------
     else if (gpio == PIN_BOTAO_B) {
         if (
             tempo - ultimo_b <
@@ -266,9 +221,6 @@ static void gpio_callback(
         trilha =
             TRILHA_VERDE;
     }
-    // --------------------------------------------------------
-    // C = VERDE
-    // --------------------------------------------------------
     else if (gpio == PIN_BOTAO_C) {
         if (
             tempo - ultimo_c <
@@ -283,23 +235,19 @@ static void gpio_callback(
     else {
         return;
     }
-    // --------------------------------------------------------
-    // Calcula próxima posição
-    // --------------------------------------------------------
+// Calcula próxima posição
     uint8_t proxima =
         (uint8_t)(
             (fila_cabeca + 1) %
             TAM_FILA_BOTOES
         );
-    // Fila cheia
+// Fila cheia
     if (
         proxima == fila_cauda
     ) {
         return;
     }
-    // --------------------------------------------------------
-    // Grava evento
-    // --------------------------------------------------------
+// Grava evento
     fila_botoes[
         fila_cabeca
     ].trilha =
@@ -308,13 +256,11 @@ static void gpio_callback(
         fila_cabeca
     ].tempo_us =
         tempo;
-    // Atualiza a cabeça por último
+// Atualiza a cabeça por último
     fila_cabeca =
         proxima;
 }
-// ============================================================
 // RETIRA EVENTO DA FILA
-// ============================================================
 static bool retirar_evento_botao(
     EventoBotao *evento
 ) {
@@ -345,9 +291,7 @@ static bool retirar_evento_botao(
     );
     return existe;
 }
-// ============================================================
 // LED RGB
-// ============================================================
 static void definir_led_rgb(
     bool vermelho,
     bool verde,
@@ -366,14 +310,9 @@ static void definir_led_rgb(
         azul
     );
 }
-// ============================================================
 // INICIA FEEDBACK DO LED
-// ============================================================
-//
 // acertou = true  -> pisca VERDE
 // acertou = false -> pisca VERMELHO
-//
-// ============================================================
 static void iniciar_led_feedback(
     bool acertou
 ) {
@@ -386,26 +325,17 @@ static void iniciar_led_feedback(
         led_feedback_inicio +
         LED_FEEDBACK_DURACAO_US;
 }
-// ============================================================
 // ATUALIZA O PISCA DO LED RGB
-// ============================================================
-//
 // Fora do feedback:
-//     LED APAGADO
-//
+// LED APAGADO
 // Durante feedback de acerto:
-//     LED VERDE
-//
+// LED VERDE
 // Durante feedback de erro:
-//     LED VERMELHO
-//
-// ============================================================
+// LED VERMELHO
 static void atualizar_led_feedback(void) {
     uint64_t agora =
         agora_us();
-    // --------------------------------------------------------
-    // Não existe feedback ativo
-    // --------------------------------------------------------
+// Não existe feedback ativo
     if (!led_feedback_ativo) {
         definir_led_rgb(
             false,
@@ -414,9 +344,7 @@ static void atualizar_led_feedback(void) {
         );
         return;
     }
-    // --------------------------------------------------------
-    // Feedback terminou
-    // --------------------------------------------------------
+// Feedback terminou
     if (agora >= led_feedback_fim) {
         led_feedback_ativo =
             false;
@@ -427,9 +355,7 @@ static void atualizar_led_feedback(void) {
         );
         return;
     }
-    // --------------------------------------------------------
-    // Calcula o estado do pisca
-    // --------------------------------------------------------
+// Calcula o estado do pisca
     uint32_t decorrido =
         agora -
         led_feedback_inicio;
@@ -438,19 +364,16 @@ static void atualizar_led_feedback(void) {
             (decorrido /
              LED_FEEDBACK_PERIODO_US) % 2u
         ) == 0u;
-    // --------------------------------------------------------
-    // LED ligado
-    // --------------------------------------------------------
+// LED ligado
     if (ligado) {
         if (led_feedback_acerto) {
-            // VERDE
             definir_led_rgb(
                 false,
                 true,
                 false
             );
         } else {
-            // VERMELHO
+// VERMELHO
             definir_led_rgb(
                 true,
                 false,
@@ -458,9 +381,7 @@ static void atualizar_led_feedback(void) {
             );
         }
     }
-    // --------------------------------------------------------
-    // LED desligado
-    // --------------------------------------------------------
+// LED desligado
     else {
         definir_led_rgb(
             false,
@@ -469,9 +390,7 @@ static void atualizar_led_feedback(void) {
         );
     }
 }
-// ============================================================
 // BUZZER
-// ============================================================
 static void buzzer_init(void) {
     gpio_set_function(
         PIN_BUZZER,
@@ -532,9 +451,7 @@ static void buzzer_off(void) {
         0
     );
 }
-// ============================================================
 // MATRIZ
-// ============================================================
 static uint32_t cor_para_word(Cor c) {
     return (
         ((uint32_t)c.g << 16) |
@@ -685,9 +602,7 @@ static void limpar_matriz(void) {
     );
     matriz_write();
 }
-// ============================================================
 // REDUZ COR
-// ============================================================
 static Cor reduzir_cor(
     Cor cor,
     uint8_t divisor
@@ -705,9 +620,7 @@ static Cor reduzir_cor(
     };
     return resultado;
 }
-// ============================================================
 // DESENHAR MATRIZ
-// ============================================================
 static void desenhar_matriz(
     Evento *ev,
     uint64_t tempo_atual
@@ -717,9 +630,7 @@ static void desenhar_matriz(
         0,
         sizeof(matriz_buffer)
     );
-    // ========================================================
-    // ZONA DE ACERTO
-    // ========================================================
+// ZONA DE ACERTO
     for (
         uint8_t trilha = 0;
         trilha < 3;
@@ -736,9 +647,7 @@ static void desenhar_matriz(
             cor
         );
     }
-    // ========================================================
-    // NOTAS
-    // ========================================================
+// NOTAS
     for (
         size_t i = 0;
         i < NUM_NOTAS;
@@ -793,9 +702,7 @@ static void desenhar_matriz(
     }
     matriz_write();
 }
-// ============================================================
 // CRIAÇÃO DOS EVENTOS
-// ============================================================
 static uint64_t criar_eventos(void) {
     uint64_t tempo_nota =
         ANTECEDENCIA_US;
@@ -810,13 +717,10 @@ static uint64_t criar_eventos(void) {
         uint16_t freq =
             MUSICA[i].frequencia;
         uint8_t trilha;
-        // ====================================================
-        // FREQUÊNCIA -> TRILHA
-        //
-        // 262 -> azul -> B
-        // 294 -> verde -> C
-        // 330 -> vermelho -> A
-        // ====================================================
+// FREQUÊNCIA -> TRILHA
+// 262 -> azul -> B
+// 294 -> verde -> C
+// 330 -> vermelho -> A
         switch (freq) {
             case 262:
                 trilha =
@@ -864,9 +768,7 @@ static uint64_t criar_eventos(void) {
     }
     return tempo_nota;
 }
-// ============================================================
 // MENU PRINCIPAL
-// ============================================================
 static void mostrar_menu(
     int posicao_atual
 ) {
@@ -908,9 +810,7 @@ static void mostrar_menu(
         &oled
     );
 }
-// ============================================================
 // SELEÇÃO DE MÚSICA
-// ============================================================
 static void mostrar_selecao_musica(void) {
     ssd1306_fill(
         &oled,
@@ -948,7 +848,6 @@ static void mostrar_selecao_musica(void) {
         0,
         sizeof(matriz_buffer)
     );
-    // AZUL
     colocar_pixel(
         0,
         4,
@@ -959,7 +858,6 @@ static void mostrar_selecao_musica(void) {
             5
         )
     );
-    // VERDE
     colocar_pixel(
         2,
         4,
@@ -970,7 +868,7 @@ static void mostrar_selecao_musica(void) {
             5
         )
     );
-    // VERMELHO
+// VERMELHO
     colocar_pixel(
         4,
         4,
@@ -982,16 +880,14 @@ static void mostrar_selecao_musica(void) {
         )
     );
     matriz_write();
-    // RGB permanece apagado no menu
+// RGB permanece apagado no menu
     definir_led_rgb(
         false,
         false,
         false
     );
 }
-// ============================================================
 // CRÉDITOS
-// ============================================================
 static void mostrar_creditos(void) {
     ssd1306_fill(
         &oled,
@@ -1024,16 +920,14 @@ static void mostrar_creditos(void) {
     ssd1306_show(
         &oled
     );
-    // RGB apagado
+// RGB apagado
     definir_led_rgb(
         false,
         false,
         false
     );
 }
-// ============================================================
 // TELA DO JOGO
-// ============================================================
 static void mostrar_jogo(
     int pontuacao,
     int combo,
@@ -1075,9 +969,7 @@ static void mostrar_jogo(
         25,
         linha
     );
-    // A = vermelho
-    // C = verde
-    // B = azul
+// A = vermelho
     ssd1306_text(
         &oled,
         0,
@@ -1131,11 +1023,9 @@ static void mostrar_jogo(
         &oled
     );
 }
-// ============================================================
 // CONTAGEM REGRESSIVA
-// ============================================================
 static void contagem_regressiva(void) {
-    // LED apagado durante a contagem
+// LED apagado durante a contagem
     definir_led_rgb(
         false,
         false,
@@ -1189,9 +1079,7 @@ static void contagem_regressiva(void) {
     );
     sleep_ms(1000);
 }
-// ============================================================
 // RESULTADO
-// ============================================================
 typedef enum {
     ACAO_REPETIR,
     ACAO_VOLTAR
@@ -1212,7 +1100,7 @@ static AcaoResultado mostrar_resultado(
         resultado->total_notas
         :
         0;
-    // LED apagado na tela de resultado
+// LED apagado na tela de resultado
     definir_led_rgb(
         false,
         false,
@@ -1290,9 +1178,7 @@ static AcaoResultado mostrar_resultado(
         sleep_ms(30);
     }
 }
-// ============================================================
 // PROCURAR NOTA
-// ============================================================
 static Evento *procurar_nota(
     uint64_t tempo_atual,
     uint64_t *menor_diferenca
@@ -1307,22 +1193,18 @@ static Evento *procurar_nota(
     ) {
         Evento *evento =
             &eventos[i];
-        // Nota já foi julgada
+// Nota já foi julgada
         if (evento->julgada) {
             continue;
         }
-        // ----------------------------------------------------
-        // Verifica se o botão foi pressionado cedo demais
-        // ----------------------------------------------------
+// Verifica se o botão foi pressionado cedo demais
         if (
             tempo_atual + JANELA_ANTES_US <
             evento->tempo_nota
         ) {
             continue;
         }
-        // ----------------------------------------------------
-        // Verifica se passou do limite de acerto
-        // ----------------------------------------------------
+// Verifica se passou do limite de acerto
         if (
             tempo_atual >
             evento->tempo_nota +
@@ -1330,9 +1212,7 @@ static Evento *procurar_nota(
         ) {
             continue;
         }
-        // ----------------------------------------------------
-        // Calcula diferença absoluta
-        // ----------------------------------------------------
+// Calcula diferença absoluta
         uint64_t diferenca;
         if (
             tempo_atual >=
@@ -1346,9 +1226,7 @@ static Evento *procurar_nota(
                 evento->tempo_nota -
                 tempo_atual;
         }
-        // ----------------------------------------------------
-        // Escolhe a nota mais próxima
-        // ----------------------------------------------------
+// Escolhe a nota mais próxima
         if (
             diferenca <
             *menor_diferenca
@@ -1361,20 +1239,14 @@ static Evento *procurar_nota(
     }
     return melhor_evento;
 }
-// ============================================================
 // JOGO
-// ============================================================
 static bool jogar(
     Resultado *resultado
 ) {
-    // ========================================================
-    // EVENTOS
-    // ========================================================
+// EVENTOS
     uint64_t tempo_final =
         criar_eventos();
-    // ========================================================
-    // LIMPA A FILA
-    // ========================================================
+// LIMPA A FILA
     uint32_t estado =
         save_and_disable_interrupts();
     fila_cabeca = 0;
@@ -1382,15 +1254,11 @@ static bool jogar(
     restore_interrupts(
         estado
     );
-    // ========================================================
-    // DEBOUNCE
-    // ========================================================
+// Debounce
     ultimo_a = 0;
     ultimo_b = 0;
     ultimo_c = 0;
-    // ========================================================
-    // FEEDBACK DO LED
-    // ========================================================
+// FEEDBACK DO LED
     led_feedback_ativo = false;
     led_feedback_acerto = false;
     led_feedback_inicio = 0;
@@ -1400,48 +1268,32 @@ static bool jogar(
         false,
         false
     );
-    // ========================================================
-    // INÍCIO DA PARTIDA
-    // ========================================================
+// INÍCIO DA PARTIDA
     uint64_t inicio =
         agora_us();
-    // ========================================================
-    // ATIVA PROCESSAMENTO DOS BOTÕES
-    // ========================================================
+// ATIVA PROCESSAMENTO DOS BOTÕES
     irq_jogo_ativo = true;
-    // ========================================================
-    // CONTROLE DO ÁUDIO
-    // ========================================================
+// CONTROLE DO ÁUDIO
     size_t indice_audio = 0;
     uint64_t fim_audio = 0;
-    // ========================================================
-    // PONTUAÇÃO
-    // ========================================================
+// PONTUAÇÃO
     int pontuacao = 0;
     int combo = 0;
     int acertos = 0;
     int erros = 0;
-    // ========================================================
-    // MENSAGEM
-    // ========================================================
+// MENSAGEM
     char mensagem[24] = "";
     uint64_t fim_mensagem = 0;
-    // --------------------------------------------------------
-    // Agendamento independente da matriz e do OLED
-    // --------------------------------------------------------
+// Agendamento independente da matriz e do OLED
     uint64_t proxima_matriz_us = 0;
     uint64_t proximo_oled_us = 0;
-    // ========================================================
-    // LOOP
-    // ========================================================
+// LOOP
     while (true) {
         uint64_t agora =
             agora_us();
         uint64_t tempo_atual =
             agora - inicio;
-        // ====================================================
-        // BUZZER
-        // ====================================================
+// BUZZER
         if (
             indice_audio <
             NUM_NOTAS
@@ -1473,18 +1325,14 @@ static bool jogar(
             buzzer_off();
             fim_audio = 0;
         }
-        // ====================================================
-        // EVENTOS DOS BOTÕES
-        // ====================================================
+// EVENTOS DOS BOTÕES
         EventoBotao botao;
         while (
             retirar_evento_botao(
                 &botao
             )
         ) {
-            // ------------------------------------------------
-            // Tempo exato em que o botão foi apertado
-            // ------------------------------------------------
+// Tempo exato em que o botão foi apertado
             if (
                 botao.tempo_us <
                 inicio
@@ -1494,18 +1342,14 @@ static bool jogar(
             uint64_t tempo_evento =
                 botao.tempo_us -
                 inicio;
-            // ------------------------------------------------
-            // Procura a nota correspondente
-            // ------------------------------------------------
+// Procura a nota correspondente
             uint64_t diferenca;
             Evento *evento =
                 procurar_nota(
                     tempo_evento,
                     &diferenca
                 );
-            // ------------------------------------------------
-            // Existe nota dentro da janela?
-            // ------------------------------------------------
+// Existe nota dentro da janela?
             if (
                 evento != NULL
             ) {
@@ -1526,9 +1370,7 @@ static bool jogar(
                         mensagem,
                         "ACERTOU!"
                     );
-                    // ============================
-                    // PISCA VERDE
-                    // ============================
+// PISCA VERDE
                     iniciar_led_feedback(
                         true
                     );
@@ -1539,9 +1381,7 @@ static bool jogar(
                         mensagem,
                         "TRILHA ERRADA"
                     );
-                    // ============================
-                    // PISCA VERMELHO
-                    // ============================
+// PISCA VERMELHO
                     iniciar_led_feedback(
                         false
                     );
@@ -1553,9 +1393,7 @@ static bool jogar(
                     mensagem,
                     "ERROU!"
                 );
-                // ============================
-                // PISCA VERMELHO
-                // ============================
+// PISCA VERMELHO
                 iniciar_led_feedback(
                     false
                 );
@@ -1563,9 +1401,7 @@ static bool jogar(
             fim_mensagem =
                 agora + 500000ull;
         }
-        // ====================================================
-        // NOTAS PERDIDAS
-        // ====================================================
+// NOTAS PERDIDAS
         for (
             size_t i = 0;
             i < NUM_NOTAS;
@@ -1589,17 +1425,13 @@ static bool jogar(
                 );
                 fim_mensagem =
                     agora + 400000ull;
-                // ============================
-                // PISCA VERMELHO
-                // ============================
+// PISCA VERMELHO
                 iniciar_led_feedback(
                     false
                 );
             }
         }
-        // ====================================================
-        // MENSAGEM
-        // ====================================================
+// MENSAGEM
         if (
             mensagem[0] != '\0' &&
             agora >= fim_mensagem
@@ -1607,21 +1439,13 @@ static bool jogar(
             mensagem[0] =
                 '\0';
         }
-        // ====================================================
-        // LED RGB
-        // ====================================================
-        //
-        // SOMENTE:
-        //
-        // ACERTO -> PISCA VERDE
-        // ERRO   -> PISCA VERMELHO
-        //
-        // Fora do feedback fica apagado.
-        // ====================================================
+// LED RGB
+// SOMENTE:
+// ACERTO -> PISCA VERDE
+// ERRO   -> PISCA VERMELHO
+// Fora do feedback fica apagado.
         atualizar_led_feedback();
-        // ====================================================
-        // PROGRESSO
-        // ====================================================
+// PROGRESSO
         int progresso =
             (tempo_final > 0)
             ?
@@ -1638,12 +1462,10 @@ static bool jogar(
         if (progresso > 100) {
             progresso = 100;
         }
-        // ====================================================
-        // MATRIZ
-        // ====================================================
-        // Atualização rápida e independente do OLED.
-        // O timestamp do botão continua sendo a referência
-        // para o julgamento; o desenho é apenas visual.
+// MATRIZ
+// Atualização rápida e independente do OLED.
+// O timestamp do botão continua sendo a referência
+// para o julgamento; o desenho é apenas visual.
         if (
             tempo_atual >=
             proxima_matriz_us
@@ -1663,11 +1485,9 @@ static bool jogar(
                 tempo_atual +
                 INTERVALO_MATRIZ_US;
         }
-        // ====================================================
-        // OLED
-        // ====================================================
-        // O OLED é atualizado bem menos vezes para não travar
-        // a atualização da matriz nem afetar a resposta do jogo.
+// OLED
+// O OLED é atualizado bem menos vezes para não travar
+// a atualização da matriz nem afetar a resposta do jogo.
         if (
             tempo_atual >=
             proximo_oled_us
@@ -1682,26 +1502,20 @@ static bool jogar(
                 tempo_atual +
                 INTERVALO_OLED_US;
         }
-        // ====================================================
-        // FINAL DA MÚSICA
-        // ====================================================
+// FINAL DA MÚSICA
         if (
             tempo_atual >=
             tempo_final + 500000ull
         ) {
             break;
         }
-        // Pequena pausa para aliviar a CPU.
-        // A interrupção dos botões continua funcionando durante ela.
+// Pequena pausa para aliviar a CPU.
+// A interrupção dos botões continua funcionando durante ela.
         sleep_us(1000);
     }
-    // ========================================================
-    // DESATIVA RECEPÇÃO DOS BOTÕES
-    // ========================================================
+// DESATIVA RECEPÇÃO DOS BOTÕES
     irq_jogo_ativo = false;
-    // ========================================================
-    // LIMPA FILA
-    // ========================================================
+// LIMPA FILA
     estado =
         save_and_disable_interrupts();
     fila_cabeca = 0;
@@ -1709,9 +1523,7 @@ static bool jogar(
     restore_interrupts(
         estado
     );
-    // ========================================================
-    // FINAL
-    // ========================================================
+// FINAL
     buzzer_off();
     limpar_matriz();
     led_feedback_ativo = false;
@@ -1730,9 +1542,7 @@ static bool jogar(
         erros;
     return true;
 }
-// ============================================================
 // MENU DA MÚSICA
-// ============================================================
 static void menu_musica(void) {
     while (true) {
         mostrar_selecao_musica();
@@ -1774,9 +1584,7 @@ static void menu_musica(void) {
         sleep_ms(30);
     }
 }
-// ============================================================
 // MENU PRINCIPAL
-// ============================================================
 static void menu_principal(void) {
     int posicao_atual = 20;
     while (true) {
@@ -1820,13 +1628,9 @@ static void menu_principal(void) {
         sleep_ms(50);
     }
 }
-// ============================================================
 // INICIALIZAÇÃO DOS GPIOs
-// ============================================================
 static void gpio_init_bitdoglab(void) {
-    // ========================================================
-    // BOTÃO A
-    // ========================================================
+// BOTÃO A
     gpio_init(
         PIN_BOTAO_A
     );
@@ -1837,9 +1641,7 @@ static void gpio_init_bitdoglab(void) {
     gpio_pull_up(
         PIN_BOTAO_A
     );
-    // ========================================================
-    // BOTÃO B
-    // ========================================================
+// BOTÃO B
     gpio_init(
         PIN_BOTAO_B
     );
@@ -1850,9 +1652,7 @@ static void gpio_init_bitdoglab(void) {
     gpio_pull_up(
         PIN_BOTAO_B
     );
-    // ========================================================
-    // BOTÃO C
-    // ========================================================
+// BOTÃO C
     gpio_init(
         PIN_BOTAO_C
     );
@@ -1863,9 +1663,7 @@ static void gpio_init_bitdoglab(void) {
     gpio_pull_up(
         PIN_BOTAO_C
     );
-    // ========================================================
-    // REGISTRA A INTERRUPÇÃO
-    // ========================================================
+// REGISTRA A INTERRUPÇÃO
     gpio_set_irq_enabled_with_callback(
         PIN_BOTAO_A,
         GPIO_IRQ_EDGE_FALL,
@@ -1882,9 +1680,7 @@ static void gpio_init_bitdoglab(void) {
         GPIO_IRQ_EDGE_FALL,
         true
     );
-    // ========================================================
-    // LEDs RGB
-    // ========================================================
+// LEDs RGB
     gpio_init(
         PIN_LED_VERMELHO
     );
@@ -1906,15 +1702,13 @@ static void gpio_init_bitdoglab(void) {
         PIN_LED_AZUL,
         GPIO_OUT
     );
-    // LED começa apagado
+// LED começa apagado
     definir_led_rgb(
         false,
         false,
         false
     );
-    // ========================================================
-    // JOYSTICK
-    // ========================================================
+// JOYSTICK
     adc_init();
     adc_gpio_init(
         PIN_JOYSTICK_X
@@ -1922,9 +1716,7 @@ static void gpio_init_bitdoglab(void) {
     adc_gpio_init(
         PIN_JOYSTICK_Y
     );
-    // ========================================================
-    // OLED
-    // ========================================================
+// OLED
     i2c_init(
         I2C_PORT,
         I2C_FREQ
@@ -1944,9 +1736,7 @@ static void gpio_init_bitdoglab(void) {
         PIN_OLED_SCL
     );
 }
-// ============================================================
 // MAIN
-// ============================================================
 int main(void) {
     stdio_init_all();
     gpio_init_bitdoglab();
